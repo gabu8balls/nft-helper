@@ -1,0 +1,86 @@
+---
+- name: Configurar Firewall nativo (nftables) e Hardening Completo do Servidor
+  hosts: servers
+  become: true
+
+  vars_prompt:
+    - name: enable_ssh
+      prompt: "Liberar acesso SSH no firewall? (true/false)"
+      default: "true"
+      private: false
+
+    - name: ssh_port
+      prompt: "Porta TCP do SSH (ignore se SSH desativado)"
+      default: "22"
+      private: false
+
+    - name: enable_web
+      prompt: "Liberar WebServer HTTPS/QUIC na porta 443 TCP/UDP? (true/false)"
+      default: "false"
+      private: false
+
+    - name: web_cloudflare_only
+      prompt: "Restringir WebServer apenas aos IPs da Cloudflare? (true/false, ignore se WebServer desativado)"
+      default: "true"
+      private: false
+
+    - name: enable_wireguard
+      prompt: "Liberar servidor VPN WireGuard? (true/false)"
+      default: "false"
+      private: false
+
+    - name: wireguard_port
+      prompt: "Porta UDP do WireGuard (ignore se WireGuard desativado)"
+      default: "8448"
+      private: false
+
+    - name: enable_kernel_hardening
+      prompt: "Aplicar Hardening de Kernel via sysctl e bloqueio de core dumps? (true/false)"
+      default: "true"
+      private: false
+
+    - name: enable_system_hardening
+      prompt: "Aplicar reducao de superficie (blacklist de modulos, /dev/shm noexec, /proc hidepid e umask 027)? (true/false)"
+      default: "true"
+      private: false
+
+    - name: enable_mac_security
+      prompt: "Ativar AppArmor (Debian) / SELinux Enforcing (Red Hat)? (true/false, ignorado no Arch)"
+      default: "true"
+      private: false
+
+    - name: enable_ssh_hardening
+      prompt: "Aplicar Hardening do daemon SSH com trava anti-lockout? (true/false)"
+      default: "true"
+      private: false
+
+    - name: enable_fail2ban
+      prompt: "Instalar e ativar Fail2ban integrado ao systemd + nftables? (true/false)"
+      default: "true"
+      private: false
+
+    - name: enable_auditd
+      prompt: "Ativar auditd para monitorar eBPF, modulos de kernel e arquivos criticos? (true/false)"
+      default: "true"
+      private: false
+
+    - name: enable_auto_updates
+      prompt: "Ativar patches automaticos de seguranca (Debian/Red Hat)? (true/false, ignorado no Arch)"
+      default: "true"
+      private: false
+
+    - name: enable_security_audit
+      prompt: "Instalar auditoria Lynis (+ integridade AIDE em Debian/Red Hat)? (true/false)"
+      default: "true"
+      private: false
+
+  roles:
+    - kernel_hardening
+    - system_hardening
+    - mac_security
+    - base_firewall
+    - ssh_hardening
+    - fail2ban
+    - auditd
+    - auto_updates
+    - security_audit

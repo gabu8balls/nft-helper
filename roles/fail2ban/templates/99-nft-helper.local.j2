@@ -1,0 +1,17 @@
+# Gerenciado pelo Ansible (nft-helper)
+[DEFAULT]
+backend = systemd
+banaction = nftables-multiport
+banaction_allports = nftables-allports
+bantime = {{ fail2ban_bantime }}
+findtime = {{ fail2ban_findtime }}
+maxretry = {{ fail2ban_maxretry | int }}
+bantime.increment = true
+bantime.factor = 2
+bantime.maxtime = {{ fail2ban_maxtime }}
+ignoreip = {{ fail2ban_ignoreip }}
+
+[sshd]
+enabled = {{ 'true' if (enable_ssh | bool) else 'false' }}
+port = {{ ssh_port | int }}
+mode = {{ fail2ban_sshd_mode }}

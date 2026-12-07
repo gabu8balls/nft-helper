@@ -1,0 +1,144 @@
+---
+- name: Aplicar reducao de superficie do Kernel, isolamento de processos e umask 027
+  when: enable_system_hardening | bool
+  block:
+    - name: Garantir diretorio /etc/modprobe.d
+      ansible.builtin.file:
+        path: /etc/modprobe.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Bloquear carregamento automatico de modulos de kernel raros/legados
+      ansible.builtin.template:
+        src: 90-blacklist-rare-modules.conf.j2
+        dest: /etc/modprobe.d/90-blacklist-rare-modules.conf
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Configurar umask padrao em /etc/profile.d/90-umask.sh
+      ansible.builtin.copy:
+        dest: /etc/profile.d/90-umask.sh
+        content: |
+          # Gerenciado pelo Ansible (nft-helper)
+          umask {{ system_default_umask }}
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Verificar existencia de /etc/login.defs
+      ansible.builtin.stat:
+        path: /etc/login.defs
+      register: login_defs_stat
+
+    - name: Ajustar UMASK padrao em /etc/login.defs
+      ansible.builtin.lineinfile:
+        path: /etc/login.defs
+        regexp: '^[ \t]*UMASK[ \t]+'
+        line: "UMASK\t\t{{ system_default_umask }}"
+      when: login_defs_stat.stat.exists
+
+    - name: Endurecer montagens /dev/shm e /proc em servidores fisicos e VMs
+      when: ansible_facts.get('virtualization_type', '') not in ['lxc', 'openvz', 'container', 'docker', 'podman']
+      block:
+        - name: Verificar se /dev/shm e um diretorio real de montagem
+          ansible.builtin.stat:
+            path: /dev/shm
+          register: dev_shm_stat
+
+        - name: Montar /dev/shm com nodev,nosuid,noexec
+          ansible.posix.mount:
+            path: /dev/shm
+            src: tmpfs
+            fstype: tmpfs
+            opts: defaults,nodev,nosuid,noexec,mode=1777
+            state: mounted
+          when:
+            - dev_shm_stat.stat.exists
+            - not dev_shm_stat.stat.islnk
+
+        - name: Configurar /proc com hidepid=2 preservando acesso do systemd-logind e polkit
+          when: system_enable_hidepid | bool
+          block:
+            - name: Garantir grupo de sistema proc para excecoes do hidepid
+              ansible.builtin.group:
+                name: proc
+                system: true
+                state: present
+              register: proc_group
+
+            - name: Coletar fatos dos servicos para verificar polkit.service
+              ansible.builtin.service_facts:
+
+            - name: Criar diretorio de drop-in do systemd-logind.service
+              ansible.builtin.file:
+                path: /etc/systemd/system/systemd-logind.service.d
+                state: directory
+                owner: root
+                group: root
+                mode: "0755"
+
+            - name: Conceder grupo suplementar proc ao systemd-logind
+              ansible.builtin.copy:
+                dest: /etc/systemd/system/systemd-logind.service.d/hidepid.conf
+                content: |
+                  [Service]
+                  SupplementaryGroups=proc
+                owner: root
+                group: root
+                mode: "0644"
+              register: logind_hidepid_dropin
+
+            - name: Conceder grupo suplementar proc ao polkit.service quando instalado
+              when:
+                - "'polkit.service' in ansible_facts.services"
+                - ansible_facts.services['polkit.service'].status != 'not-found'
+              block:
+                - name: Criar diretorio de drop-in do polkit.service
+                  ansible.builtin.file:
+                    path: /etc/systemd/system/polkit.service.d
+                    state: directory
+                    owner: root
+                    group: root
+                    mode: "0755"
+
+                - name: Configurar SupplementaryGroups=proc no polkit.service
+                  ansible.builtin.copy:
+                    dest: /etc/systemd/system/polkit.service.d/hidepid.conf
+                    content: |
+                      [Service]
+                      SupplementaryGroups=proc
+                    owner: root
+                    group: root
+                    mode: "0644"
+                  register: polkit_hidepid_dropin
+
+            - name: Recarregar systemd caso drop-ins do hidepid tenham mudado
+              ansible.builtin.systemd:
+                daemon_reload: true
+              when: (logind_hidepid_dropin.changed | default(false)) or (polkit_hidepid_dropin.changed | default(false))
+
+            - name: Reiniciar systemd-logind para assumir o grupo proc antes do remount
+              ansible.builtin.systemd:
+                name: systemd-logind.service
+                state: restarted
+              when: logind_hidepid_dropin.changed | default(false)
+
+            - name: Reiniciar polkit para assumir o grupo proc quando ativo
+              ansible.builtin.systemd:
+                name: polkit.service
+                state: restarted
+              when:
+                - polkit_hidepid_dropin.changed | default(false)
+                - "'polkit.service' in ansible_facts.services"
+                - ansible_facts.services['polkit.service'].state == 'running'
+
+            - name: Montar /proc com hidepid=2 e gid do grupo proc
+              ansible.posix.mount:
+                path: /proc
+                src: proc
+                fstype: proc
+                opts: "defaults,nosuid,nodev,noexec,hidepid=2,gid={{ proc_group.gid }}"
+                state: mounted

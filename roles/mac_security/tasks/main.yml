@@ -1,0 +1,115 @@
+---
+- name: Configurar AppArmor na familia Debian
+  when:
+    - enable_mac_security | bool
+    - ansible_facts['os_family'] == 'Debian'
+  block:
+    - name: Atualizar cache do apt para AppArmor
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Instalar pacotes do AppArmor
+      ansible.builtin.apt:
+        name:
+          - apparmor
+          - apparmor-utils
+        state: present
+
+    - name: Verificar se o modulo LSM do AppArmor esta presente no kernel
+      ansible.builtin.stat:
+        path: /sys/module/apparmor/parameters/enabled
+      register: apparmor_kernel_param
+
+    - name: Ler estado do AppArmor no kernel
+      ansible.builtin.slurp:
+        src: /sys/module/apparmor/parameters/enabled
+      register: apparmor_kernel_state
+      when: apparmor_kernel_param.stat.exists
+
+    - name: Habilitar e iniciar apparmor.service
+      ansible.builtin.systemd:
+        name: apparmor
+        enabled: true
+        state: started
+      when:
+        - apparmor_kernel_param.stat.exists
+        - (apparmor_kernel_state.content | b64decode | trim) == 'Y'
+
+    - name: Avisar caso o kernel da VPS nao tenha LSM AppArmor habilitado no boot
+      ansible.builtin.debug:
+        msg: >-
+          Aviso: o kernel atual nao possui o modulo AppArmor ativo nos parametros de boot
+          (comum em containers LXC ou kernels customizados). Pacotes instalados, servico ignorado.
+      when: >-
+        not apparmor_kernel_param.stat.exists
+        or ((apparmor_kernel_state.content | default('') | b64decode | trim) != 'Y')
+
+- name: Configurar SELinux na familia Red Hat
+  when:
+    - enable_mac_security | bool
+    - ansible_facts['os_family'] == 'RedHat'
+  block:
+    - name: Instalar utilitarios Python do SELinux
+      ansible.builtin.dnf:
+        name:
+          - python3-libselinux
+          - policycoreutils-python-utils
+        state: present
+      register: selinux_pkgs
+
+    - name: Recoletar fatos do SELinux apos instalacao das bibliotecas
+      ansible.builtin.setup:
+        filter: ansible_selinux
+      when: selinux_pkgs.changed
+
+    - name: Garantir SELinux em modo enforcing quando ja habilitado
+      when:
+        - ansible_facts['selinux'] is defined
+        - ansible_facts['selinux']['status'] == 'enabled'
+      block:
+        - name: Definir politica targeted do SELinux como enforcing
+          ansible.posix.selinux:
+            policy: targeted
+            state: enforcing
+
+        - name: Registrar porta customizada do SSH no SELinux (ssh_port_t)
+          community.general.seport:
+            ports: "{{ ssh_port | int }}"
+            proto: tcp
+            setype: ssh_port_t
+            state: present
+          when:
+            - enable_ssh | bool
+            - (ssh_port | int) != 22
+
+    - name: Preparar ativacao segura do SELinux quando estava desabilitado na imagem
+      when:
+        - ansible_facts['selinux'] is defined
+        - ansible_facts['selinux']['status'] == 'disabled'
+      block:
+        - name: Mudar SELinux para permissive antes do relabel de boot
+          ansible.posix.selinux:
+            policy: targeted
+            state: permissive
+
+        - name: Verificar se /.autorelabel ja existe
+          ansible.builtin.stat:
+            path: /.autorelabel
+          register: autorelabel_file
+
+        - name: Agendar relabel completo do filesystem no proximo boot
+          ansible.builtin.file:
+            path: /.autorelabel
+            state: touch
+            owner: root
+            group: root
+            mode: "0600"
+          when: not autorelabel_file.stat.exists
+
+        - name: Avisar necessidade de reboot para concluir ativacao do SELinux
+          ansible.builtin.debug:
+            msg: >-
+              SELinux estava desabilitado nesta imagem. Ele foi configurado como 'permissive'
+              com '/.autorelabel' agendado para evitar falha de boot. Reinicie o servidor uma vez
+              e execute o setup.yml novamente para coloca-lo em 'enforcing' e registrar a porta SSH.

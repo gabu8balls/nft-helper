@@ -1,0 +1,10 @@
+[Unit]
+Description=Timer diario para atualizacao dos IP sets da Cloudflare
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

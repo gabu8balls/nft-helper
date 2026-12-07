@@ -1,0 +1,129 @@
+---
+- name: Configurar ferramentas de auditoria (Lynis) e integridade de arquivos (AIDE)
+  when: enable_security_audit | bool
+  block:
+    - name: Executar handlers pendentes antes de gerar baseline de integridade
+      ansible.builtin.meta: flush_handlers
+
+    - name: Instalar Lynis na familia Debian
+      when: ansible_facts['os_family'] == 'Debian'
+      block:
+        - name: Atualizar cache do apt para ferramentas de auditoria
+          ansible.builtin.apt:
+            update_cache: true
+            cache_valid_time: 3600
+
+        - name: Instalar pacote lynis no Debian/Ubuntu
+          ansible.builtin.apt:
+            name: lynis
+            state: present
+
+    - name: Instalar Lynis na familia Red Hat
+      when: ansible_facts['os_family'] == 'RedHat'
+      block:
+        - name: Garantir repositorio EPEL em derivados Enterprise Linux para o Lynis
+          ansible.builtin.dnf:
+            name: epel-release
+            state: present
+          when: ansible_facts['distribution'] not in ['Fedora', 'RedHat']
+
+        - name: Garantir repositorio EPEL oficial no RHEL para o Lynis
+          ansible.builtin.dnf:
+            name: "https://dl.fedoraproject.org/pub/epel/epel-release-latest-{{ ansible_facts['distribution_major_version'] }}.noarch.rpm"
+            state: present
+            disable_gpg_check: true
+          when: ansible_facts['distribution'] == 'RedHat'
+
+        - name: Instalar pacote lynis na familia Red Hat
+          ansible.builtin.dnf:
+            name: lynis
+            state: present
+
+    - name: Instalar Lynis no Arch Linux
+      ansible.builtin.package:
+        name: lynis
+        state: present
+      when: ansible_facts['os_family'] == 'Archlinux'
+
+    - name: Configurar AIDE na familia Debian (ignorado no Arch)
+      when:
+        - enable_aide | bool
+        - ansible_facts['os_family'] == 'Debian'
+      block:
+        - name: Instalar pacote aide no Debian/Ubuntu
+          ansible.builtin.apt:
+            name: aide
+            state: present
+
+        - name: Inicializar banco de dados SHA-512 do AIDE no Debian/Ubuntu (primeira execucao)
+          ansible.builtin.command: /usr/sbin/aideinit -y -f
+          args:
+            creates: /var/lib/aide/aide.db
+
+        - name: Coletar fatos dos servicos para verificar timer nativo do AIDE no Debian
+          ansible.builtin.service_facts:
+
+        - name: Habilitar e iniciar dailyaidecheck.timer no Debian/Ubuntu
+          ansible.builtin.systemd:
+            name: dailyaidecheck.timer
+            enabled: true
+            state: started
+          when:
+            - "'dailyaidecheck.timer' in ansible_facts.services"
+            - ansible_facts.services['dailyaidecheck.timer'].status != 'not-found'
+
+    - name: Configurar AIDE na familia Red Hat (ignorado no Arch)
+      when:
+        - enable_aide | bool
+        - ansible_facts['os_family'] == 'RedHat'
+      block:
+        - name: Instalar pacote aide na familia Red Hat
+          ansible.builtin.dnf:
+            name: aide
+            state: present
+
+        - name: Verificar se o banco de dados do AIDE ja foi inicializado no Red Hat
+          ansible.builtin.stat:
+            path: /var/lib/aide/aide.db.gz
+          register: rhel_aide_db
+
+        - name: Gerar banco de dados inicial do AIDE na familia Red Hat (primeira execucao)
+          when: not rhel_aide_db.stat.exists
+          block:
+            - name: Executar aide --init
+              ansible.builtin.command: /usr/sbin/aide --init
+              args:
+                creates: /var/lib/aide/aide.db.new.gz
+
+            - name: Ativar banco de dados inicial em /var/lib/aide/aide.db.gz
+              ansible.builtin.copy:
+                src: /var/lib/aide/aide.db.new.gz
+                dest: /var/lib/aide/aide.db.gz
+                remote_src: true
+                owner: root
+                group: root
+                mode: "0600"
+
+            - name: Remover arquivo temporario aide.db.new.gz
+              ansible.builtin.file:
+                path: /var/lib/aide/aide.db.new.gz
+                state: absent
+
+        - name: Instalar service e timer de verificacao diaria do AIDE na familia Red Hat
+          ansible.builtin.template:
+            src: "{{ item }}.j2"
+            dest: "/etc/systemd/system/{{ item }}"
+            owner: root
+            group: root
+            mode: "0644"
+          loop:
+            - aide-check.service
+            - aide-check.timer
+          register: rhel_aide_units
+
+        - name: Habilitar e iniciar aide-check.timer na familia Red Hat
+          ansible.builtin.systemd:
+            name: aide-check.timer
+            enabled: true
+            state: started
+            daemon_reload: "{{ rhel_aide_units.changed }}"

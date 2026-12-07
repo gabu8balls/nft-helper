@@ -1,0 +1,8 @@
+[Unit]
+Description=Atualiza os IP sets da Cloudflare para o nftables
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/update-nft-sets --reload

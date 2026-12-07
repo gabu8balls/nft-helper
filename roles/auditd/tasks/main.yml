@@ -1,0 +1,61 @@
+---
+- name: Configurar auditd para monitorar eBPF, modulos de kernel e arquivos criticos
+  when:
+    - enable_auditd | bool
+    - ansible_facts.get('virtualization_type', '') not in ['lxc', 'openvz', 'container', 'docker', 'podman']
+  block:
+    - name: Atualizar cache do apt para auditd (familia Debian)
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+      when: ansible_facts['os_family'] == 'Debian'
+
+    - name: Instalar pacote do auditd conforme a familia da distribuicao
+      ansible.builtin.package:
+        name: "{{ 'auditd' if ansible_facts['os_family'] == 'Debian' else 'audit' }}"
+        state: present
+
+    - name: Garantir diretorios /etc/audit/rules.d e /etc/nftables
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0750"
+      loop:
+        - /etc/audit/rules.d
+        - /etc/nftables
+
+    - name: Renderizar regras de auditoria em /etc/audit/rules.d/90-nft-helper.rules
+      ansible.builtin.template:
+        src: 90-nft-helper.rules.j2
+        dest: /etc/audit/rules.d/90-nft-helper.rules
+        owner: root
+        group: root
+        mode: "0640"
+      register: audit_rules_file
+
+    - name: Coletar fatos dos servicos para verificar units do auditd
+      ansible.builtin.service_facts:
+
+    - name: Habilitar audit-rules.service quando presente na distribuicao
+      ansible.builtin.systemd:
+        name: audit-rules.service
+        enabled: true
+      when:
+        - "'audit-rules.service' in ansible_facts.services"
+        - ansible_facts.services['audit-rules.service'].status != 'not-found'
+
+    - name: Habilitar e iniciar auditd.service (sem restart manual devido a RefuseManualStop)
+      ansible.builtin.systemd:
+        name: auditd.service
+        enabled: true
+        state: started
+
+    - name: Compilar e carregar regras do auditd via augenrules
+      ansible.builtin.command: augenrules --load
+      environment:
+        PATH: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      register: augenrules_run
+      changed_when: "'No change' not in augenrules_run.stdout"
+      when: audit_rules_file.changed

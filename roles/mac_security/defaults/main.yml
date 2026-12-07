@@ -1,0 +1,4 @@
+---
+enable_mac_security: true
+enable_ssh: true
+ssh_port: 22

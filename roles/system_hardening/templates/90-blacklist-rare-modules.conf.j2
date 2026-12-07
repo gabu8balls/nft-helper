@@ -1,0 +1,5 @@
+# Gerenciado pelo Ansible (nft-helper) - Bloqueio de modulos de kernel raros e legados
+{% for mod in system_blacklisted_modules %}
+blacklist {{ mod }}
+install {{ mod }} /bin/false
+{% endfor %}

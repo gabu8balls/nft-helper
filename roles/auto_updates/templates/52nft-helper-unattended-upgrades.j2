@@ -1,0 +1,4 @@
+// Gerenciado pelo Ansible (nft-helper)
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+Unattended-Upgrade::Remove-New-Unused-Dependencies "true";
+Unattended-Upgrade::Automatic-Reboot "{{ 'true' if (auto_updates_reboot | bool) else 'false' }}";

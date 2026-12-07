@@ -1,0 +1,23 @@
+---
+- name: Atualizar fatos dos servicos para recarregar o SSH
+  ansible.builtin.service_facts:
+  listen: Reload ssh daemon
+
+- name: Recarregar sshd.service
+  ansible.builtin.systemd:
+    name: sshd.service
+    state: reloaded
+  when:
+    - "'sshd.service' in ansible_facts.services"
+    - ansible_facts.services['sshd.service'].state == 'running'
+  listen: Reload ssh daemon
+
+- name: Recarregar ssh.service
+  ansible.builtin.systemd:
+    name: ssh.service
+    state: reloaded
+  when:
+    - "'sshd.service' not in ansible_facts.services or ansible_facts.services['sshd.service'].state != 'running'"
+    - "'ssh.service' in ansible_facts.services"
+    - ansible_facts.services['ssh.service'].state == 'running'
+  listen: Reload ssh daemon

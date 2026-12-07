@@ -1,0 +1,76 @@
+---
+- name: Configurar Fail2ban integrado ao systemd e nftables
+  when: enable_fail2ban | bool
+  block:
+    - name: Instalar Fail2ban e python3-systemd na familia Debian
+      when: ansible_facts['os_family'] == 'Debian'
+      block:
+        - name: Atualizar cache do apt para Fail2ban
+          ansible.builtin.apt:
+            update_cache: true
+            cache_valid_time: 3600
+
+        - name: Instalar pacotes fail2ban e python3-systemd
+          ansible.builtin.apt:
+            name:
+              - fail2ban
+              - python3-systemd
+            state: present
+
+    - name: Instalar Fail2ban (sem firewalld) na familia Red Hat
+      when: ansible_facts['os_family'] == 'RedHat'
+      block:
+        - name: Habilitar repositorio EPEL em derivados Enterprise Linux (AlmaLinux, Rocky, CentOS, Oracle)
+          ansible.builtin.dnf:
+            name: epel-release
+            state: present
+          when: ansible_facts['distribution'] not in ['Fedora', 'RedHat']
+
+        - name: Habilitar repositorio EPEL oficial no RHEL
+          ansible.builtin.dnf:
+            name: "https://dl.fedoraproject.org/pub/epel/epel-release-latest-{{ ansible_facts['distribution_major_version'] }}.noarch.rpm"
+            state: present
+            disable_gpg_check: true
+          when: ansible_facts['distribution'] == 'RedHat'
+
+        - name: Instalar fail2ban-server e python3-systemd (evitando metapacote fail2ban-firewalld)
+          ansible.builtin.dnf:
+            name:
+              - fail2ban-server
+              - python3-systemd
+            state: present
+
+    - name: Instalar Fail2ban no Arch Linux
+      ansible.builtin.package:
+        name: fail2ban
+        state: present
+      when: ansible_facts['os_family'] == 'Archlinux'
+
+    - name: Garantir diretorio /etc/fail2ban/jail.d
+      ansible.builtin.file:
+        path: /etc/fail2ban/jail.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Remover drop-in residual do firewalld no Fail2ban caso exista
+      ansible.builtin.file:
+        path: /etc/fail2ban/jail.d/00-firewalld.conf
+        state: absent
+      notify: Restart fail2ban
+
+    - name: Renderizar configuracao /etc/fail2ban/jail.d/99-nft-helper.local
+      ansible.builtin.template:
+        src: 99-nft-helper.local.j2
+        dest: /etc/fail2ban/jail.d/99-nft-helper.local
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart fail2ban
+
+    - name: Habilitar e iniciar servico fail2ban
+      ansible.builtin.systemd:
+        name: fail2ban
+        enabled: true
+        state: started

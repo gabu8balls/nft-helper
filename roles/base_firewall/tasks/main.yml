@@ -1,0 +1,195 @@
+---
+- name: Validar sistema operacional e parametros de entrada
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['os_family'] in ['Debian', 'RedHat', 'Archlinux']
+      - not (enable_ssh | bool) or ((ssh_port | int) >= 1 and (ssh_port | int) <= 65535)
+      - not (enable_wireguard | bool) or ((wireguard_port | int) >= 1 and (wireguard_port | int) <= 65535)
+    fail_msg: >-
+      Sistema operacional nao suportado ({{ ansible_facts['os_family'] }}) ou portas invalidas
+      (devem estar entre 1 e 65535). Familias suportadas: Debian, RedHat e Archlinux.
+
+- name: Atualizar cache do apt (familia Debian)
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Instalar nftables
+  ansible.builtin.package:
+    name: nftables
+    state: present
+
+- name: Verificar se o binario curl ja esta disponivel
+  ansible.builtin.stat:
+    path: /usr/bin/curl
+  register: curl_binary
+
+- name: Instalar curl caso ausente
+  ansible.builtin.package:
+    name: curl
+    state: present
+  when: not curl_binary.stat.exists
+
+- name: Garantir RemainAfterExit e ExecReload no nftables.service (Arch Linux)
+  when: ansible_facts['os_family'] == 'Archlinux'
+  block:
+    - name: Criar diretorio de drop-in do nftables.service
+      ansible.builtin.file:
+        path: /etc/systemd/system/nftables.service.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Configurar override do nftables.service no Arch Linux
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/nftables.service.d/ansible-override.conf
+        content: |
+          [Service]
+          RemainAfterExit=yes
+          ExecReload=/usr/bin/nft -f /etc/nftables.conf
+        owner: root
+        group: root
+        mode: "0644"
+      register: arch_nft_override
+
+    - name: Recarregar systemd apos override no Arch Linux
+      ansible.builtin.systemd:
+        daemon_reload: true
+      when: arch_nft_override.changed
+
+- name: Coletar fatos dos servicos instalados
+  ansible.builtin.service_facts:
+
+- name: Configurar IP sets da Cloudflare e timer de atualizacao
+  when: (enable_web | bool) and (web_cloudflare_only | bool)
+  block:
+    - name: Criar diretorio de IP sets
+      ansible.builtin.file:
+        path: "{{ nftables_sets_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0750"
+
+    - name: Instalar script update-nft-sets
+      ansible.builtin.template:
+        src: update-nft-sets.sh.j2
+        dest: /usr/local/sbin/update-nft-sets
+        owner: root
+        group: root
+        mode: "0750"
+
+    - name: Instalar service e timer de atualizacao dos IP sets
+      ansible.builtin.template:
+        src: "{{ item }}.j2"
+        dest: "/etc/systemd/system/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - nft-sets-update.service
+        - nft-sets-update.timer
+      register: cf_systemd_units
+
+    - name: Gerar ou atualizar arquivos de IP set da Cloudflare
+      ansible.builtin.command: /usr/local/sbin/update-nft-sets
+      register: cf_sets_update
+      changed_when: "'CHANGED' in cf_sets_update.stdout"
+      notify: Reload nftables
+
+    - name: Habilitar e iniciar timer de atualizacao dos IP sets
+      ansible.builtin.systemd:
+        name: nft-sets-update.timer
+        enabled: true
+        state: started
+        daemon_reload: "{{ cf_systemd_units.changed }}"
+
+- name: Desativar timer de atualizacao da Cloudflare quando nao utilizado
+  ansible.builtin.systemd:
+    name: nft-sets-update.timer
+    enabled: false
+    state: stopped
+  when:
+    - not ((enable_web | bool) and (web_cloudflare_only | bool))
+    - "'nft-sets-update.timer' in ansible_facts.services"
+    - ansible_facts.services['nft-sets-update.timer'].status != 'not-found'
+
+- name: Renderizar e validar configuracao nativa do nftables
+  ansible.builtin.template:
+    src: nftables.conf.j2
+    dest: "{{ nftables_conf_path }}"
+    owner: root
+    group: root
+    mode: "0640"
+    validate: "/usr/sbin/nft -c -f %s"
+  notify: Reload nftables
+
+- name: Verificar se o binario ufw existe antes de desativar
+  ansible.builtin.stat:
+    path: /usr/sbin/ufw
+  register: ufw_binary
+  when:
+    - "'ufw.service' in ansible_facts.services"
+    - ansible_facts.services['ufw.service'].status not in ['not-found', 'masked']
+
+- name: Desativar regras ativas do UFW caso instalado
+  community.general.ufw:
+    state: disabled
+  when:
+    - "'ufw.service' in ansible_facts.services"
+    - ansible_facts.services['ufw.service'].status not in ['not-found', 'masked']
+    - ufw_binary.stat.exists | default(false)
+
+- name: Parar, desabilitar e mascarar UFW
+  ansible.builtin.systemd:
+    name: ufw.service
+    state: stopped
+    enabled: false
+    masked: true
+  when:
+    - "'ufw.service' in ansible_facts.services"
+    - ansible_facts.services['ufw.service'].status != 'not-found'
+
+- name: Parar, desabilitar e mascarar FirewallD
+  ansible.builtin.systemd:
+    name: firewalld.service
+    state: stopped
+    enabled: false
+    masked: true
+  when:
+    - "'firewalld.service' in ansible_facts.services"
+    - ansible_facts.services['firewalld.service'].status != 'not-found'
+
+- name: Habilitar e iniciar servico nftables nativo
+  ansible.builtin.systemd:
+    name: nftables
+    enabled: true
+    state: started
+
+- name: Ativar encaminhamento IP (sysctl) para WireGuard
+  ansible.posix.sysctl:
+    name: "{{ item }}"
+    value: "1"
+    sysctl_file: /etc/sysctl.d/99-wireguard.conf
+    reload: true
+  loop:
+    - net.ipv4.ip_forward
+    - net.ipv6.conf.all.forwarding
+  when: enable_wireguard | bool
+
+- name: Remover configuracao sysctl do WireGuard quando desativado
+  when: not (enable_wireguard | bool)
+  block:
+    - name: Remover /etc/sysctl.d/99-wireguard.conf
+      ansible.builtin.file:
+        path: /etc/sysctl.d/99-wireguard.conf
+        state: absent
+      register: wg_sysctl_file
+
+    - name: Recarregar configuracoes sysctl do sistema via systemd-sysctl
+      ansible.builtin.systemd:
+        name: systemd-sysctl
+        state: restarted
+      when: wg_sysctl_file.changed

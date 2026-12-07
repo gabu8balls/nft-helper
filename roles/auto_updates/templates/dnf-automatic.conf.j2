@@ -1,0 +1,11 @@
+# Gerenciado pelo Ansible (nft-helper)
+[commands]
+upgrade_type = security
+random_sleep = 0
+network_online_timeout = 60
+download_updates = yes
+apply_updates = yes
+reboot = {{ 'when-needed' if (auto_updates_reboot | bool) else 'never' }}
+
+[emitters]
+emit_via = stdio

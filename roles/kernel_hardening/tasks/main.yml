@@ -1,0 +1,37 @@
+---
+- name: Aplicar hardening de Kernel e bloqueio de core dumps
+  when: enable_kernel_hardening | bool
+  block:
+    - name: Garantir diretorios de configuracao sysctl e limits
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - /etc/sysctl.d
+        - /etc/security/limits.d
+
+    - name: Renderizar parametros de seguranca do Kernel em /etc/sysctl.d/90-security-hardening.conf
+      ansible.builtin.template:
+        src: 90-security-hardening.conf.j2
+        dest: /etc/sysctl.d/90-security-hardening.conf
+        owner: root
+        group: root
+        mode: "0644"
+      register: kernel_sysctl_conf
+
+    - name: Aplicar parametros sysctl via systemd-sysctl
+      ansible.builtin.systemd:
+        name: systemd-sysctl
+        state: restarted
+      when: kernel_sysctl_conf.changed
+
+    - name: Bloquear geracao de core dumps via PAM limits
+      ansible.builtin.copy:
+        dest: /etc/security/limits.d/90-nocoredump.conf
+        content: "* hard core 0\n"
+        owner: root
+        group: root
+        mode: "0644"

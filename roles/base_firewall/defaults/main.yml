@@ -1,0 +1,12 @@
+---
+enable_ssh: true
+ssh_port: 22
+ssh_rate_limit: "4/minute"
+ssh_rate_burst: 5
+
+enable_web: false
+web_cloudflare_only: true
+
+enable_wireguard: false
+wireguard_port: 8448
+wireguard_interface: "wg0"

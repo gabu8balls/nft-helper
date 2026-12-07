@@ -1,0 +1,7 @@
+[Unit]
+Description=Verificacao periodica de integridade de arquivos com AIDE
+
+[Service]
+Type=oneshot
+SyslogIdentifier=aide-check
+ExecStart=/usr/sbin/aide --check

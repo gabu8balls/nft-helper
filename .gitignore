@@ -1,0 +1,7 @@
+inventory.ini
+host_vars/
+group_vars/
+*.retry
+*.key
+.vault_pass
+wg0.conf

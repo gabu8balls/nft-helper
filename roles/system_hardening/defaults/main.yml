@@ -1,0 +1,17 @@
+---
+enable_system_hardening: true
+system_enable_hidepid: true
+system_default_umask: "027"
+system_blacklisted_modules:
+  - dccp
+  - sctp
+  - rds
+  - tipc
+  - cramfs
+  - freevxfs
+  - jffs2
+  - hfs
+  - hfsplus
+  - udf
+  - firewire-core
+  - thunderbolt

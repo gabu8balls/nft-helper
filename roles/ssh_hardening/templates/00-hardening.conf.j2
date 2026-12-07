@@ -1,0 +1,23 @@
+# Gerenciado pelo Ansible (nft-helper) - Hardening do OpenSSH Server
+# Prefixo 00- garante precedencia (first-match-wins) sobre 50-cloud-init.conf e 50-redhat.conf
+
+PermitRootLogin {{ ssh_effective_permit_root_login }}
+PubkeyAuthentication yes
+PasswordAuthentication {{ 'no' if (ssh_has_authorized_key | bool) else 'yes' }}
+PermitEmptyPasswords no
+KbdInteractiveAuthentication no
+
+MaxAuthTries {{ ssh_max_auth_tries | int }}
+MaxSessions {{ ssh_max_sessions | int }}
+LoginGraceTime {{ ssh_login_grace_time | int }}
+ClientAliveInterval {{ ssh_client_alive_interval | int }}
+ClientAliveCountMax {{ ssh_client_alive_count_max | int }}
+
+X11Forwarding no
+AllowAgentForwarding no
+AllowTcpForwarding {{ ssh_allow_tcp_forwarding }}
+PermitUserEnvironment no
+
+KexAlgorithms -*sha1*,ecdh-*,diffie-hellman-group14-*
+Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes192-ctr,aes128-ctr
+MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com,umac-128-etm@openssh.com

@@ -1,0 +1,28 @@
+# Gerenciado pelo Ansible (nft-helper) - Auditoria enxuta de Kernel, eBPF e Identidade
+-D
+-b 8192
+-f 1
+-i
+
+# Monitorar carregamento de programas eBPF (BPF_PROG_LOAD = 5) e modulos do Kernel (.ko)
+-a always,exit -F arch=b64 -S bpf -F a0=5 -k ebpf_prog_load
+-a always,exit -F arch=b64 -S init_module,finit_module,delete_module -k kernel_modules
+
+# Monitorar alteracoes em contas, senhas e escalacao de privilegios
+-w /etc/passwd -p wa -k identity
+-w /etc/group -p wa -k identity
+-w /etc/shadow -p wa -k identity
+-w /etc/gshadow -p wa -k identity
+-w /etc/sudoers -p wa -k privilege_escalation
+-w /etc/sudoers.d -p wa -k privilege_escalation
+
+# Monitorar alteracoes no SSH, Firewall (nftables), Kernel e persistencia systemd
+-w /etc/ssh/sshd_config -p wa -k sshd_config
+-w /etc/ssh/sshd_config.d -p wa -k sshd_config
+-w {{ '/etc/sysconfig/nftables.conf' if ansible_facts['os_family'] == 'RedHat' else '/etc/nftables.conf' }} -p wa -k firewall_changes
+-w /etc/nftables -p wa -k firewall_changes
+-w /etc/sysctl.d -p wa -k kernel_params
+-w /etc/modprobe.d -p wa -k kernel_modules_conf
+-w /etc/systemd/system -p wa -k systemd_persistence
+
+-e 1
