@@ -3,11 +3,42 @@
   ansible.builtin.service_facts:
   listen: Reload ssh daemon
 
+- name: Verificar se o OpenSSH utiliza socket activation (ssh.socket)
+  ansible.builtin.command: systemctl is-active ssh.socket
+  register: ssh_handler_socket_check
+  changed_when: false
+  failed_when: false
+  listen: Reload ssh daemon
+
+- name: Recarregar geradores do systemd para atualizar porta do ssh.socket
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when: (ssh_handler_socket_check.rc | default(1)) == 0
+  listen: Reload ssh daemon
+
+- name: Encerrar listener principal do ssh.service antes de reiniciar ssh.socket
+  ansible.builtin.systemd:
+    name: ssh.service
+    state: stopped
+  when:
+    - (ssh_handler_socket_check.rc | default(1)) == 0
+    - "'ssh.service' in ansible_facts.services"
+    - ansible_facts.services['ssh.service'].state == 'running'
+  listen: Reload ssh daemon
+
+- name: Reiniciar ssh.socket com a nova configuracao de porta
+  ansible.builtin.systemd:
+    name: ssh.socket
+    state: restarted
+  when: (ssh_handler_socket_check.rc | default(1)) == 0
+  listen: Reload ssh daemon
+
 - name: Recarregar sshd.service
   ansible.builtin.systemd:
     name: sshd.service
     state: reloaded
   when:
+    - (ssh_handler_socket_check.rc | default(1)) != 0
     - "'sshd.service' in ansible_facts.services"
     - ansible_facts.services['sshd.service'].state == 'running'
   listen: Reload ssh daemon
@@ -17,6 +48,7 @@
     name: ssh.service
     state: reloaded
   when:
+    - (ssh_handler_socket_check.rc | default(1)) != 0
     - "'sshd.service' not in ansible_facts.services or ansible_facts.services['sshd.service'].state != 'running'"
     - "'ssh.service' in ansible_facts.services"
     - ansible_facts.services['ssh.service'].state == 'running'

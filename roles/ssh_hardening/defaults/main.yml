@@ -1,6 +1,7 @@
 ---
 enable_ssh_hardening: true
 enable_ssh: true
+ssh_port: 22
 ssh_max_auth_tries: 3
 ssh_max_sessions: 4
 ssh_login_grace_time: 30

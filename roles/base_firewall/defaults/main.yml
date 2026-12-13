@@ -8,5 +8,5 @@ enable_web: false
 web_cloudflare_only: true
 
 enable_wireguard: false
-wireguard_port: 8448
+wireguard_port: 51820
 wireguard_interface: "wg0"

@@ -1,6 +1,7 @@
 ---
 - name: Configurar Firewall nativo (nftables) e Hardening Completo do Servidor
   hosts: servers
+  gather_facts: false
   become: true
 
   vars_prompt:
@@ -10,7 +11,7 @@
       private: false
 
     - name: ssh_port
-      prompt: "Porta TCP do SSH (ignore se SSH desativado)"
+      prompt: "Porta TCP do SSH (aplicada no firewall, SELinux, sshd e atualizada no inventario)"
       default: "22"
       private: false
 
@@ -31,7 +32,7 @@
 
     - name: wireguard_port
       prompt: "Porta UDP do WireGuard (ignore se WireGuard desativado)"
-      default: "8448"
+      default: "51820"
       private: false
 
     - name: enable_kernel_hardening
@@ -73,6 +74,78 @@
       prompt: "Instalar auditoria Lynis (+ integridade AIDE em Debian/Red Hat)? (true/false)"
       default: "true"
       private: false
+
+  pre_tasks:
+    - name: Registrar porta SSH inicial da conexao atual
+      ansible.builtin.set_fact:
+        ssh_initial_port: "{{ (ansible_port | default(22)) | int }}"
+      become: false
+      check_mode: false
+
+    - name: Verificar usuario conectado via chave SSH e necessidade de senha sudo
+      ansible.builtin.raw: >-
+        sh -c 'if [ "$(id -u)" -eq 0 ]; then printf "ROOT\n";
+        elif sudo -n true >/dev/null 2>&1; then printf "NOPASSWD\n";
+        else printf "NEEDS_PASS:%s\n" "$(id -un)"; fi'
+      become: false
+      changed_when: false
+      check_mode: false
+      register: sudo_auth_probe
+      when:
+        - ansible_become_password is not defined
+        - ansible_become_pass is not defined
+
+    - name: Classificar necessidade de senha sudo por servidor
+      ansible.builtin.set_fact:
+        host_needs_sudo_password: >-
+          {{
+            (ansible_become_password is not defined)
+            and (ansible_become_pass is not defined)
+            and ((sudo_auth_probe.stdout | default('') | trim) is match('^NEEDS_PASS:'))
+          }}
+        host_effective_ssh_user: >-
+          {{
+            (sudo_auth_probe.stdout | default('') | trim | regex_replace('^NEEDS_PASS:', ''))
+            if ((sudo_auth_probe.stdout | default('') | trim) is match('^NEEDS_PASS:'))
+            else (ansible_user | default('root'))
+          }}
+      become: false
+      check_mode: false
+
+    - name: Solicitar senha sudo individualmente (entrada oculta)
+      ansible.builtin.pause:
+        prompt: >-
+          Senha sudo para '{{ hostvars[item].host_effective_ssh_user }}' no servidor '{{ item }}' ({{ hostvars[item].ansible_host | default(item) }})
+        echo: false
+      loop: "{{ ansible_play_hosts }}"
+      loop_control:
+        label: "{{ item }}"
+      when: hostvars[item].host_needs_sudo_password | default(false) | bool
+      run_once: true
+      become: false
+      check_mode: false
+      register: sudo_password_prompts
+
+    - name: Definir senha sudo em memoria para cada servidor correspondente
+      ansible.builtin.set_fact:
+        ansible_become_password: '{{ sudo_password_prompts.results | selectattr("item", "equalto", inventory_hostname) | selectattr("user_input", "defined") | map(attribute="user_input") | first }}'
+      when: host_needs_sudo_password | default(false) | bool
+      become: false
+      check_mode: false
+      no_log: true
+
+    - name: Validar que a senha sudo informada nao esta vazia
+      ansible.builtin.assert:
+        that:
+          - (ansible_become_password | default('') | length) > 0
+        quiet: true
+        fail_msg: "Nenhuma senha sudo foi informada para '{{ inventory_hostname }}'. Execute o playbook novamente e digite a senha."
+      when: host_needs_sudo_password | default(false) | bool
+      become: false
+      check_mode: false
+
+    - name: Coletar fatos do sistema com privilegios administrativos
+      ansible.builtin.setup:
 
   roles:
     - kernel_hardening
