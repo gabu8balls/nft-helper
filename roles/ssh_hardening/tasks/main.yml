@@ -47,8 +47,8 @@
                   {{
                     (
                       ansible_user
-                      | default(ansible_facts.get('env', {}).get('SUDO_USER'))
-                      | default(ansible_facts.get('user_id', 'root'))
+                      | default(ansible_facts.get('env', {}).get('SUDO_USER'), true)
+                      | default(ansible_facts.get('user_id', 'root'), true)
                     ) | trim
                   }}
 
