@@ -1,0 +1,53 @@
+---
+# Perfil: Kubernetes Multi-Node HA — No Control-Plane
+# Uso: ansible-playbook setup.yml -i inventory.ini -e @profiles/k8s-control-plane.yml
+#
+# ATENCAO: ajuste k8s_cluster_cidrs_v4 para o CIDR REAL da rede privada/VPC dos nos!
+#   - Portas liberadas APENAS para k8s_cluster_cidrs_v4:
+#       TCP 6443 (API), 2379/2380 (etcd), 10250 (kubelet), 10257/10259 (ctrl/sched)
+#       UDP 8472 (VXLAN overlay; ajuste k8s_cni_overlay_ports_tcp/udp conforme sua CNI, ex. BGP 179)
+#   - Para acesso kubectl a partir de bastion/VPN, preencha k8s_api_allowed_cidrs_v4.
+#   - Ajuste k8s_pod_cidrs_v4 / k8s_service_cidrs_v4 se o cluster usar outro CIDR (ex.: 192.168.0.0/16).
+
+# Variaveis de setup.yml (evita prompts interativos)
+enable_ssh: true
+ssh_port: 22
+enable_web: false
+web_cloudflare_only: false
+enable_wireguard: false
+wireguard_port: 51820
+enable_kernel_hardening: true
+enable_system_hardening: true
+enable_mac_security: true
+enable_ssh_hardening: true
+enable_fail2ban: true
+enable_auditd: true
+enable_auto_updates: true
+enable_security_audit: true
+
+# Firewall / Runtime Kubernetes Multi-Node (Control-Plane)
+enable_docker: false
+enable_k3s: false
+enable_k8s: true
+k8s_role: "control-plane"
+k8s_pod_cidrs_v4:
+  - "10.42.0.0/16"
+k8s_service_cidrs_v4:
+  - "10.43.0.0/16"
+k8s_cluster_cidrs_v4:
+  - "10.0.0.0/24" # AJUSTE para o CIDR privado dos nos do cluster
+k8s_cluster_cidrs_v6: []
+k8s_api_allowed_cidrs_v4: [] # Ex.: ["10.99.0.10/32"] bastion/VPN admin
+k8s_api_allowed_cidrs_v6: []
+k8s_cni_overlay_ports_udp:
+  - 8472
+k8s_cni_overlay_ports_tcp: [] # Ex.: [179] para Calico BGP
+k8s_enable_nodeports: false
+
+# Kernel / System
+kernel_udp_rmem_max: 7500000
+kernel_udp_wmem_max: 7500000
+system_dev_shm_noexec: true
+
+# Auditd
+auditd_buffer_size: 16384

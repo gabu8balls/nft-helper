@@ -1,6 +1,8 @@
 ---
 enable_system_hardening: true
 system_enable_hidepid: true
+system_hidepid_extra_users: []
+system_dev_shm_noexec: true
 system_default_umask: "027"
 system_blacklisted_modules:
   - dccp

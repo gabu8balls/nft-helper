@@ -1,3 +1,8 @@
 ---
 enable_kernel_hardening: true
-kernel_rp_filter: 1
+# "auto" aplica 2 (loose) quando WireGuard/K3s/K8s estao ativos e 1 (strict) caso contrario.
+# Valores explicitos 0, 1 ou 2 continuam suportados.
+kernel_rp_filter: "auto"
+# Buffers UDP recomendados para QUIC / HTTP3 (cloudflared e Caddy v2)
+kernel_udp_rmem_max: 7500000
+kernel_udp_wmem_max: 7500000

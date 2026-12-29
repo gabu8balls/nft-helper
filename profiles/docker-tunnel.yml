@@ -1,0 +1,45 @@
+---
+# Perfil: Docker Compose + tunel outbound zero-ports (ex.: Cloudflare Tunnel / Tailscale)
+# Uso remoto: ansible-playbook setup.yml -i inventory.ini -e @profiles/docker-tunnel.yml
+# Uso local:  sudo ansible-playbook setup.yml -i 'localhost,' -c local -e target_hosts=localhost -e @profiles/docker-tunnel.yml
+#
+# Ajuste ssh_port conforme o servidor.
+# Para monitorar alteracoes em diretorios de segredos, descomente auditd_extra_watches.
+
+# Variaveis de setup.yml (evita prompts interativos)
+enable_ssh: true
+ssh_port: 22
+enable_web: false
+web_cloudflare_only: true
+enable_wireguard: false
+wireguard_port: 51820
+enable_kernel_hardening: true
+enable_system_hardening: true
+enable_mac_security: true
+enable_ssh_hardening: true
+enable_fail2ban: true
+enable_auditd: true
+enable_auto_updates: true
+enable_security_audit: true
+
+# Firewall / Runtime de containers
+enable_docker: true
+enable_k3s: false
+enable_k8s: false
+ssh_rate_limit: "10/minute"
+ssh_rate_burst: 15
+
+# Hardening SSH (CI/CD sem forwarding administrativo)
+ssh_allow_tcp_forwarding: "no"
+
+# Kernel / System (buffers UDP QUIC/HTTP3 para tuneis modernos)
+kernel_udp_rmem_max: 7500000
+kernel_udp_wmem_max: 7500000
+system_dev_shm_noexec: true
+
+# Auditd (buffer ampliado para Docker)
+auditd_buffer_size: 16384
+# auditd_extra_watches:
+#   - path: /opt/app/secrets
+#     perm: wa
+#     key: app_secrets

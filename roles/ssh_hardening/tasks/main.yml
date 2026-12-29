@@ -99,6 +99,15 @@
                     else 'no'
                   }}
 
+            - name: Definir politica efetiva de AllowUsers (trava anti-lockout)
+              ansible.builtin.set_fact:
+                ssh_effective_allow_users: >-
+                  {{
+                    ((ssh_allow_users | default([]) | map('trim') | reject('equalto', '') | list) + [ssh_effective_login_user]) | unique | list
+                    if ((ssh_allow_users | default([]) | map('trim') | reject('equalto', '') | list | length) > 0)
+                    else []
+                  }}
+
             - name: Emitir alerta caso nenhuma chave SSH publica tenha sido detectada
               ansible.builtin.debug:
                 msg: >-

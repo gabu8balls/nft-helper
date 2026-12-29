@@ -1,10 +1,11 @@
 # Gerenciado pelo Ansible (nft-helper) - Hardening de Rede, Kernel e Filesystem
+{% set effective_rp_filter = (2 if ((enable_wireguard | default(false) | bool) or (enable_k3s | default(false) | bool) or (enable_k8s | default(false) | bool)) else 1) if (kernel_rp_filter == 'auto') else (kernel_rp_filter | int) %}
 
 # Protecao de rede IPv4/IPv6 (anti-spoofing, SYN flood e anti-MITM)
 net.ipv4.tcp_syncookies = 1
 net.ipv4.tcp_rfc1337 = 1
-net.ipv4.conf.all.rp_filter = {{ kernel_rp_filter | int }}
-net.ipv4.conf.default.rp_filter = {{ kernel_rp_filter | int }}
+net.ipv4.conf.all.rp_filter = {{ effective_rp_filter }}
+net.ipv4.conf.default.rp_filter = {{ effective_rp_filter }}
 net.ipv4.conf.all.accept_redirects = 0
 net.ipv4.conf.default.accept_redirects = 0
 net.ipv4.conf.all.secure_redirects = 0
@@ -21,6 +22,16 @@ net.ipv6.conf.all.accept_redirects = 0
 net.ipv6.conf.default.accept_redirects = 0
 net.ipv6.conf.all.accept_source_route = 0
 net.ipv6.conf.default.accept_source_route = 0
+{% if ((kernel_udp_rmem_max | default(0) | int) > 0) or ((kernel_udp_wmem_max | default(0) | int) > 0) %}
+
+# Buffers de socket para QUIC/HTTP3 (cloudflared / Caddy)
+{% if (kernel_udp_rmem_max | default(0) | int) > 0 %}
+net.core.rmem_max = {{ kernel_udp_rmem_max | int }}
+{% endif %}
+{% if (kernel_udp_wmem_max | default(0) | int) > 0 %}
+net.core.wmem_max = {{ kernel_udp_wmem_max | int }}
+{% endif %}
+{% endif %}
 
 # Protecao de memoria e subsistemas do Kernel
 kernel.randomize_va_space = 2

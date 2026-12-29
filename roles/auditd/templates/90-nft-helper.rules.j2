@@ -1,11 +1,15 @@
 # Gerenciado pelo Ansible (nft-helper) - Auditoria enxuta de Kernel, eBPF e Identidade
 -D
--b 8192
+-b {{ auditd_buffer_size | int }}
 -f 1
 -i
+{% if auditd_monitor_ebpf | bool %}
 
-# Monitorar carregamento de programas eBPF (BPF_PROG_LOAD = 5) e modulos do Kernel (.ko)
+# Monitorar carregamento de programas eBPF (BPF_PROG_LOAD = 5)
 -a always,exit -F arch=b64 -S bpf -F a0=5 -k ebpf_prog_load
+{% endif %}
+
+# Monitorar carregamento e remocao de modulos do Kernel (.ko)
 -a always,exit -F arch=b64 -S init_module,finit_module,delete_module -k kernel_modules
 
 # Monitorar alteracoes em contas, senhas e escalacao de privilegios
@@ -24,5 +28,12 @@
 -w /etc/sysctl.d -p wa -k kernel_params
 -w /etc/modprobe.d -p wa -k kernel_modules_conf
 -w /etc/systemd/system -p wa -k systemd_persistence
+{% if (auditd_active_extra_watches | default([]) | length) > 0 %}
+
+# Watches adicionais configurados via auditd_extra_watches
+{% for watch in auditd_active_extra_watches %}
+-w {{ watch.path }} -p {{ watch.perm | default('wa') }} -k {{ watch.key }}
+{% endfor %}
+{% endif %}
 
 -e 1

@@ -1,12 +1,54 @@
 ---
 enable_ssh: true
 ssh_port: 22
-ssh_rate_limit: "4/minute"
-ssh_rate_burst: 5
+ssh_rate_limit: "10/minute"
+ssh_rate_burst: 15
 
 enable_web: false
 web_cloudflare_only: true
+web_enable_http: false
+web_http_port: 80
+web_https_port: 443
+web_allowed_cidrs_v4: []
+web_allowed_cidrs_v6: []
 
 enable_wireguard: false
 wireguard_port: 51820
 wireguard_interface: "wg0"
+
+# Runtime de containers e Kubernetes
+enable_docker: false
+enable_k3s: false
+enable_k8s: false
+
+# Parametros Kubernetes / K3s (aplicados somente quando enable_k3s ou enable_k8s = true)
+# Em K3s single-node, mantenha k8s_cluster_cidrs_* e k8s_api_allowed_cidrs_* vazios:
+# portas de cluster ficam 100% fechadas para fora.
+k8s_role: "single" # single | control-plane | worker
+k8s_cni_interfaces:
+  - "cni0"
+  - "flannel*"
+  - "cali*"
+  - "cilium_*"
+  - "lxc*"
+  - "weave"
+  - "kube-ipvs0"
+k8s_pod_cidrs_v4:
+  - "10.42.0.0/16"
+k8s_service_cidrs_v4:
+  - "10.43.0.0/16"
+k8s_pod_cidrs_v6: []
+k8s_service_cidrs_v6: []
+k8s_cluster_cidrs_v4: []
+k8s_cluster_cidrs_v6: []
+k8s_api_allowed_cidrs_v4: []
+k8s_api_allowed_cidrs_v6: []
+k8s_cni_overlay_ports_udp:
+  - 8472 # Flannel VXLAN / Cilium VXLAN
+k8s_cni_overlay_ports_tcp: [] # Ex.: [179] Calico BGP, [4240] Cilium health
+k8s_extra_cluster_ports_tcp: []
+k8s_extra_cluster_ports_udp: []
+k8s_enable_nodeports: false
+k8s_nodeport_range: "30000-32767"
+k8s_nodeport_allowed_cidrs_v4: []
+k8s_nodeport_allowed_cidrs_v6: []

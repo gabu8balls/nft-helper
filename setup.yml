@@ -1,6 +1,6 @@
 ---
 - name: Configurar Firewall nativo (nftables) e Hardening Completo do Servidor
-  hosts: servers
+  hosts: "{{ target_hosts | default('servers') }}"
   gather_facts: false
   become: true
 

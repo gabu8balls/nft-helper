@@ -5,9 +5,12 @@
       - ansible_facts['os_family'] in ['Debian', 'RedHat', 'Archlinux']
       - not (enable_ssh | bool) or ((ssh_port | int) >= 1 and (ssh_port | int) <= 65535)
       - not (enable_wireguard | bool) or ((wireguard_port | int) >= 1 and (wireguard_port | int) <= 65535)
+      - not (enable_web | bool) or ((web_http_port | int) >= 1 and (web_http_port | int) <= 65535 and (web_https_port | int) >= 1 and (web_https_port | int) <= 65535)
+      - k8s_role in ['single', 'control-plane', 'worker']
     fail_msg: >-
-      Sistema operacional nao suportado ({{ ansible_facts['os_family'] }}) ou portas invalidas
-      (devem estar entre 1 e 65535). Familias suportadas: Debian, RedHat e Archlinux.
+      Sistema operacional nao suportado ({{ ansible_facts['os_family'] }}) ou parametros invalidos
+      (portas devem estar entre 1 e 65535; k8s_role em single/control-plane/worker).
+      Familias suportadas: Debian, RedHat e Archlinux.
 
 - name: Atualizar cache do apt (familia Debian)
   ansible.builtin.apt:
@@ -58,6 +61,47 @@
       ansible.builtin.systemd:
         daemon_reload: true
       when: arch_nft_override.changed
+
+- name: Garantir ordenacao de boot do nftables antes de runtimes de container/K8s
+  when: (enable_docker | default(false) | bool) or (enable_k3s | default(false) | bool) or (enable_k8s | default(false) | bool)
+  block:
+    - name: Criar diretorio de drop-in do nftables.service para ordenacao
+      ansible.builtin.file:
+        path: /etc/systemd/system/nftables.service.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Instalar drop-in de ordenacao do nftables.service antes de Docker/K3s/K8s
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/nftables.service.d/10-container-ordering.conf
+        content: |
+          [Unit]
+          Before=docker.service containerd.service k3s.service k3s-agent.service kubelet.service
+        owner: root
+        group: root
+        mode: "0644"
+      register: container_nft_ordering
+
+    - name: Recarregar systemd apos ajuste de ordenacao do nftables.service
+      ansible.builtin.systemd:
+        daemon_reload: true
+      when: container_nft_ordering.changed
+
+- name: Remover drop-in de ordenacao de containers quando nenhum runtime estiver habilitado
+  when: not ((enable_docker | default(false) | bool) or (enable_k3s | default(false) | bool) or (enable_k8s | default(false) | bool))
+  block:
+    - name: Remover /etc/systemd/system/nftables.service.d/10-container-ordering.conf
+      ansible.builtin.file:
+        path: /etc/systemd/system/nftables.service.d/10-container-ordering.conf
+        state: absent
+      register: container_nft_ordering_removed
+
+    - name: Recarregar systemd apos remocao do drop-in de ordenacao
+      ansible.builtin.systemd:
+        daemon_reload: true
+      when: container_nft_ordering_removed.changed
 
 - name: Coletar fatos dos servicos instalados
   ansible.builtin.service_facts:
@@ -168,28 +212,109 @@
     enabled: true
     state: started
 
-- name: Ativar encaminhamento IP (sysctl) para WireGuard
-  ansible.posix.sysctl:
-    name: "{{ item }}"
-    value: "1"
-    sysctl_file: /etc/sysctl.d/99-wireguard.conf
-    reload: true
-  loop:
-    - net.ipv4.ip_forward
-    - net.ipv6.conf.all.forwarding
-  when: enable_wireguard | bool
+- name: Remover arquivo legado /etc/sysctl.d/99-wireguard.conf
+  ansible.builtin.file:
+    path: /etc/sysctl.d/99-wireguard.conf
+    state: absent
+  register: legacy_wg_sysctl_removed
 
-- name: Remover configuracao sysctl do WireGuard quando desativado
-  when: not (enable_wireguard | bool)
+- name: Gerenciar encaminhamento IP (sysctl) unificado para WireGuard, Docker, K3s e K8s
+  when: >-
+    (enable_wireguard | default(false) | bool)
+    or (enable_docker | default(false) | bool)
+    or (enable_k3s | default(false) | bool)
+    or (enable_k8s | default(false) | bool)
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/99-nft-helper-forwarding.conf
+    content: |
+      # Gerenciado pelo Ansible (nft-helper) - Encaminhamento IP para WireGuard/Docker/K3s/K8s
+      net.ipv4.ip_forward = 1
+      {% if (enable_wireguard | default(false) | bool) or ((k8s_pod_cidrs_v6 | default([]) | length) > 0) %}
+      net.ipv6.conf.all.forwarding = 1
+      {% endif %}
+    owner: root
+    group: root
+    mode: "0644"
+  register: forwarding_sysctl_conf
+
+- name: Remover configuracao sysctl de encaminhamento quando nenhum recurso precisa de forwarding
+  when: >-
+    not (
+      (enable_wireguard | default(false) | bool)
+      or (enable_docker | default(false) | bool)
+      or (enable_k3s | default(false) | bool)
+      or (enable_k8s | default(false) | bool)
+    )
+  ansible.builtin.file:
+    path: /etc/sysctl.d/99-nft-helper-forwarding.conf
+    state: absent
+  register: forwarding_sysctl_removed
+
+- name: Configurar modulos e sysctl de bridge para Kubernetes/K3s
+  when:
+    - (enable_k3s | default(false) | bool) or (enable_k8s | default(false) | bool)
+    - ansible_facts.get('virtualization_type', '') not in ['lxc', 'openvz', 'container', 'docker', 'podman']
   block:
-    - name: Remover /etc/sysctl.d/99-wireguard.conf
+    - name: Garantir diretorio /etc/modules-load.d
       ansible.builtin.file:
-        path: /etc/sysctl.d/99-wireguard.conf
-        state: absent
-      register: wg_sysctl_file
+        path: /etc/modules-load.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
 
-    - name: Recarregar configuracoes sysctl do sistema via systemd-sysctl
-      ansible.builtin.systemd:
-        name: systemd-sysctl
-        state: restarted
-      when: wg_sysctl_file.changed
+    - name: Persistir modulos overlay e br_netfilter para Kubernetes/K3s
+      ansible.builtin.copy:
+        dest: /etc/modules-load.d/90-kubernetes.conf
+        content: |
+          # Gerenciado pelo Ansible (nft-helper) - Modulos necessarios para Kubernetes/K3s
+          overlay
+          br_netfilter
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Carregar modulos overlay e br_netfilter no kernel
+      community.general.modprobe:
+        name: "{{ item }}"
+        state: present
+      loop:
+        - overlay
+        - br_netfilter
+
+    - name: Configurar bridge-nf-call para Kubernetes/K3s
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/99-nft-helper-k8s.conf
+        content: |
+          # Gerenciado pelo Ansible (nft-helper) - Parametros de bridge para Kubernetes/K3s
+          net.bridge.bridge-nf-call-iptables = 1
+          net.bridge.bridge-nf-call-ip6tables = 1
+        owner: root
+        group: root
+        mode: "0644"
+      register: k8s_sysctl_conf
+
+- name: Remover configuracao de modulos e sysctl Kubernetes/K3s quando desativado
+  when: not ((enable_k3s | default(false) | bool) or (enable_k8s | default(false) | bool))
+  block:
+    - name: Remover /etc/modules-load.d/90-kubernetes.conf
+      ansible.builtin.file:
+        path: /etc/modules-load.d/90-kubernetes.conf
+        state: absent
+
+    - name: Remover /etc/sysctl.d/99-nft-helper-k8s.conf
+      ansible.builtin.file:
+        path: /etc/sysctl.d/99-nft-helper-k8s.conf
+        state: absent
+      register: k8s_sysctl_removed
+
+- name: Recarregar configuracoes sysctl do sistema via systemd-sysctl
+  ansible.builtin.systemd:
+    name: systemd-sysctl
+    state: restarted
+  when: >-
+    (legacy_wg_sysctl_removed.changed | default(false))
+    or (forwarding_sysctl_conf.changed | default(false))
+    or (forwarding_sysctl_removed.changed | default(false))
+    or (k8s_sysctl_conf.changed | default(false))
+    or (k8s_sysctl_removed.changed | default(false))

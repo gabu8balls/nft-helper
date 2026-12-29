@@ -26,6 +26,46 @@
         - /etc/audit/rules.d
         - /etc/nftables
 
+    - name: Inicializar listas de watches extras do auditd
+      ansible.builtin.set_fact:
+        auditd_active_extra_watches: []
+        auditd_missing_extra_watches: []
+
+    - name: Verificar existencia dos caminhos em auditd_extra_watches
+      when: (auditd_extra_watches | default([]) | length) > 0
+      block:
+        - name: Checar caminhos adicionais configurados para o auditd
+          ansible.builtin.stat:
+            path: "{{ item.path }}"
+          loop: "{{ auditd_extra_watches }}"
+          register: auditd_extra_watch_stats
+
+        - name: Classificar watches extras existentes e ausentes
+          ansible.builtin.set_fact:
+            auditd_active_extra_watches: >-
+              {{
+                auditd_extra_watch_stats.results
+                | selectattr('stat.exists', 'equalto', true)
+                | map(attribute='item')
+                | list
+              }}
+            auditd_missing_extra_watches: >-
+              {{
+                auditd_extra_watch_stats.results
+                | selectattr('stat.exists', 'equalto', false)
+                | map(attribute='item.path')
+                | list
+              }}
+
+        - name: Avisar sobre caminhos ausentes ignorados em auditd_extra_watches
+          ansible.builtin.debug:
+            msg: >-
+              Aviso auditd: os seguintes caminhos de auditd_extra_watches ainda nao existem no host
+              e foram ignorados nesta execucao para evitar erro no augenrules:
+              {{ auditd_missing_extra_watches | join(', ') }}.
+              Execute o playbook novamente apos o deploy cria-los para ativar o monitoramento.
+          when: (auditd_missing_extra_watches | length) > 0
+
     - name: Renderizar regras de auditoria em /etc/audit/rules.d/90-nft-helper.rules
       ansible.builtin.template:
         src: 90-nft-helper.rules.j2

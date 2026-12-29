@@ -5,6 +5,9 @@ Port {{ ssh_port | int }}
 {% if enable_ssh_hardening | bool %}
 
 PermitRootLogin {{ ssh_effective_permit_root_login }}
+{% if (ssh_effective_allow_users | default([]) | length) > 0 %}
+AllowUsers {{ ssh_effective_allow_users | join(' ') }}
+{% endif %}
 PubkeyAuthentication yes
 PasswordAuthentication {{ 'no' if (ssh_has_authorized_key | bool) else 'yes' }}
 PermitEmptyPasswords no

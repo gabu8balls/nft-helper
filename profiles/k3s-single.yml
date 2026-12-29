@@ -1,0 +1,54 @@
+---
+# Perfil: K3s Single-Node (proxy/ServiceLB em 80/443, portas de cluster fechadas)
+# Uso remoto: ansible-playbook setup.yml -i inventory.ini -e @profiles/k3s-single.yml
+# Uso local:  sudo ansible-playbook setup.yml -i 'localhost,' -c local -e target_hosts=localhost -e @profiles/k3s-single.yml
+#
+# Seguranca:
+#   - k8s_cluster_cidrs_v4 e k8s_api_allowed_cidrs_v4 vazios = portas de cluster
+#     (6443, 9345, 10250, 2379/2380, 8472) 100% fechadas para fora.
+#   - Atras de Cloudflare Proxy: defina web_cloudflare_only: true.
+#   - On-prem/LAN privada: preencha web_allowed_cidrs_v4 (ex.: ["10.0.0.0/8"]).
+#   - Para kubectl remoto via bastion/VPN, preencha k8s_api_allowed_cidrs_v4.
+#   - Workloads GPU/ML que exijam exec em /dev/shm: altere system_dev_shm_noexec: false.
+
+# Variaveis de setup.yml (evita prompts interativos)
+enable_ssh: true
+ssh_port: 22
+enable_web: true
+web_cloudflare_only: false
+enable_wireguard: false
+wireguard_port: 51820
+enable_kernel_hardening: true
+enable_system_hardening: true
+enable_mac_security: true
+enable_ssh_hardening: true
+enable_fail2ban: true
+enable_auditd: true
+enable_auto_updates: true
+enable_security_audit: true
+
+# Firewall / Runtime Kubernetes (K3s Single-Node)
+enable_docker: false
+enable_k3s: true
+enable_k8s: false
+k8s_role: "single"
+k8s_cluster_cidrs_v4: []
+k8s_cluster_cidrs_v6: []
+k8s_api_allowed_cidrs_v4: []
+k8s_api_allowed_cidrs_v6: []
+k8s_enable_nodeports: false
+
+# Exposicao Web (HTTP/HTTPS/QUIC)
+web_enable_http: true
+web_http_port: 80
+web_https_port: 443
+web_allowed_cidrs_v4: []
+web_allowed_cidrs_v6: []
+
+# Kernel / System (rp_filter=auto -> 2 loose para Flannel/K3s + buffers UDP QUIC/HTTP3)
+kernel_udp_rmem_max: 7500000
+kernel_udp_wmem_max: 7500000
+system_dev_shm_noexec: true
+
+# Auditd
+auditd_buffer_size: 16384

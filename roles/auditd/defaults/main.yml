@@ -1,2 +1,10 @@
 ---
 enable_auditd: true
+auditd_buffer_size: 8192
+auditd_monitor_ebpf: true
+auditd_extra_watches: []
+# Exemplo:
+# auditd_extra_watches:
+#   - path: /opt/app/secrets
+#     perm: wa
+#     key: app_secrets

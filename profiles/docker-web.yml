@@ -1,0 +1,43 @@
+---
+# Perfil: Docker Compose + proxy reverso HTTP/HTTPS/QUIC (portas 80/443)
+# Uso remoto: ansible-playbook setup.yml -i inventory.ini -e @profiles/docker-web.yml
+# Uso local:  sudo ansible-playbook setup.yml -i 'localhost,' -c local -e target_hosts=localhost -e @profiles/docker-web.yml
+#
+# Dicas:
+#   - Atras de Cloudflare Proxy: defina web_cloudflare_only: true.
+#   - On-prem/VPN privada: preencha web_allowed_cidrs_v4 (ex.: ["10.0.0.0/8", "192.168.0.0/16"]).
+#   - Workloads GPU/ML com ipc: host que precisem executar em /dev/shm: defina system_dev_shm_noexec: false.
+
+# Variaveis de setup.yml (evita prompts interativos)
+enable_ssh: true
+ssh_port: 22
+enable_web: true
+web_cloudflare_only: false
+enable_wireguard: false
+wireguard_port: 51820
+enable_kernel_hardening: true
+enable_system_hardening: true
+enable_mac_security: true
+enable_ssh_hardening: true
+enable_fail2ban: true
+enable_auditd: true
+enable_auto_updates: true
+enable_security_audit: true
+
+# Firewall / Runtime de containers
+enable_docker: true
+enable_k3s: false
+enable_k8s: false
+web_enable_http: true
+web_http_port: 80
+web_https_port: 443
+web_allowed_cidrs_v4: []
+web_allowed_cidrs_v6: []
+
+# Kernel / System (buffers UDP QUIC/HTTP3 para proxy reverso)
+kernel_udp_rmem_max: 7500000
+kernel_udp_wmem_max: 7500000
+system_dev_shm_noexec: true
+
+# Auditd
+auditd_buffer_size: 16384

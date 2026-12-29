@@ -2,3 +2,8 @@
 vps-exemplo ansible_host=203.0.113.10 ansible_user=root ansible_port=22
 # Exemplo com usuario nao-root (a senha sudo sera solicitada em tempo de execucao apenas se necessario):
 # vps-sudo ansible_host=203.0.113.11 ansible_user=deploy ansible_port=22
+# Exemplos por perfil (rode com -l <host> -e @profiles/<perfil>.yml):
+# app-tunnel ansible_host=203.0.113.20 ansible_user=root ansible_port=22
+# k3s-node ansible_host=203.0.113.21 ansible_user=root ansible_port=22
+# k8s-cp1 ansible_host=203.0.113.30 ansible_user=root ansible_port=22
+# k8s-w1 ansible_host=203.0.113.31 ansible_user=root ansible_port=22

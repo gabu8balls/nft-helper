@@ -48,12 +48,12 @@
             path: /dev/shm
           register: dev_shm_stat
 
-        - name: Montar /dev/shm com nodev,nosuid,noexec
+        - name: Montar /dev/shm com nodev,nosuid (e noexec quando habilitado)
           ansible.posix.mount:
             path: /dev/shm
             src: tmpfs
             fstype: tmpfs
-            opts: defaults,nodev,nosuid,noexec,mode=1777
+            opts: "{{ 'defaults,nodev,nosuid,noexec,mode=1777' if (system_dev_shm_noexec | bool) else 'defaults,nodev,nosuid,mode=1777' }}"
             state: mounted
           when:
             - dev_shm_stat.stat.exists
@@ -134,6 +134,24 @@
                 - polkit_hidepid_dropin.changed | default(false)
                 - "'polkit.service' in ansible_facts.services"
                 - ansible_facts.services['polkit.service'].state == 'running'
+
+            - name: "Adicionar usuarios extras existentes ao grupo proc (ex.: agentes de monitoramento)"
+              when: (system_hidepid_extra_users | default([]) | length) > 0
+              block:
+                - name: Consultar usuarios extras em passwd
+                  ansible.builtin.getent:
+                    database: passwd
+                    key: "{{ item }}"
+                    fail_key: false
+                  loop: "{{ system_hidepid_extra_users }}"
+
+                - name: Incluir usuarios encontrados no grupo proc
+                  ansible.builtin.user:
+                    name: "{{ item }}"
+                    groups: proc
+                    append: true
+                  loop: "{{ system_hidepid_extra_users }}"
+                  when: ansible_facts.getent_passwd.get(item) is not none
 
             - name: Montar /proc com hidepid=2 e gid do grupo proc
               ansible.posix.mount:

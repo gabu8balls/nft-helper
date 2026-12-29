@@ -1,0 +1,60 @@
+---
+# Perfil: Kubernetes Multi-Node HA — No Worker / Ingress
+# Uso: ansible-playbook setup.yml -i inventory.ini -e @profiles/k8s-worker.yml
+#
+# ATENCAO: ajuste k8s_cluster_cidrs_v4 para o CIDR REAL da rede privada/VPC dos nos!
+#   - Portas de cluster liberadas APENAS para k8s_cluster_cidrs_v4:
+#       TCP 10250 (kubelet) + overlay UDP 8472 (ajuste conforme CNI, ex. BGP TCP 179).
+#   - Se este worker NAO terminar Ingress HTTP/HTTPS, defina enable_web: false.
+#   - Se usar LoadBalancer externo apontando para NodePorts, habilite k8s_enable_nodeports: true
+#     e restrinja k8s_nodeport_allowed_cidrs_v4 para o IP/CIDR do LB.
+
+# Variaveis de setup.yml (evita prompts interativos)
+enable_ssh: true
+ssh_port: 22
+enable_web: true
+web_cloudflare_only: false
+enable_wireguard: false
+wireguard_port: 51820
+enable_kernel_hardening: true
+enable_system_hardening: true
+enable_mac_security: true
+enable_ssh_hardening: true
+enable_fail2ban: true
+enable_auditd: true
+enable_auto_updates: true
+enable_security_audit: true
+
+# Firewall / Runtime Kubernetes Multi-Node (Worker)
+enable_docker: false
+enable_k3s: false
+enable_k8s: true
+k8s_role: "worker"
+k8s_pod_cidrs_v4:
+  - "10.42.0.0/16"
+k8s_service_cidrs_v4:
+  - "10.43.0.0/16"
+k8s_cluster_cidrs_v4:
+  - "10.0.0.0/24" # AJUSTE para o CIDR privado dos nos do cluster
+k8s_cluster_cidrs_v6: []
+k8s_cni_overlay_ports_udp:
+  - 8472
+k8s_cni_overlay_ports_tcp: [] # Ex.: [179] para Calico BGP
+k8s_enable_nodeports: false
+k8s_nodeport_allowed_cidrs_v4: []
+k8s_nodeport_allowed_cidrs_v6: []
+
+# Exposicao Web (Ingress / Proxy Reverso)
+web_enable_http: true
+web_http_port: 80
+web_https_port: 443
+web_allowed_cidrs_v4: []
+web_allowed_cidrs_v6: []
+
+# Kernel / System
+kernel_udp_rmem_max: 7500000
+kernel_udp_wmem_max: 7500000
+system_dev_shm_noexec: true
+
+# Auditd
+auditd_buffer_size: 16384
